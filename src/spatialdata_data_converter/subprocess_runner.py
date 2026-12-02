@@ -160,8 +160,27 @@ def run_notebook(
     env: str,
     update_repos: bool = True,
     run_inplace: bool = False,
+    keep_in: Path | None = None,
     **kwargs,
 ):
+    """Execute `notebook` with papermill, in `notebook_folder`.
+
+    By default the executed copy is the scratch file _latest_run_notebook.ipynb, overwritten by the next run.
+    With `keep_in`, it is kept as keep_in/<notebook>.ipynb, which appears only once the notebook ran through;
+    a failed run leaves keep_in/partial/<notebook>.ipynb (with the error) instead.
+    """
+    if keep_in is not None:
+        keep_in = Path(keep_in)
+        partial = keep_in / "partial" / f"{notebook}.ipynb"
+        partial.parent.mkdir(parents=True, exist_ok=True)
+        (keep_in / f"{notebook}.ipynb").unlink(missing_ok=True)  # a retried task starts over
+        cmd = (
+            f"pushd . && cd {notebook_folder} && "
+            f"papermill {shlex.quote(notebook)}.ipynb {shlex.quote(str(partial))} -k python3 --log-output && popd "
+        )
+        run_subprocess(cmd=cmd, env=env, update_repos=update_repos, **kwargs)
+        partial.replace(keep_in / f"{notebook}.ipynb")
+        return
     if run_inplace:
         output_file = notebook
     else:

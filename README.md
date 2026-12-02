@@ -54,6 +54,18 @@ If you have access to remote machine, everything is already setup.
 
     See the [Note on upload timing and version strings](#note-on-upload-timing-and-version-strings) section below for caveats.
 
+4. **Render the tutorials (released libraries).**
+
+    Trigger `0_orchestrator_test_workflow` with the param `render` on. The run checks out spatialdata, -io, -plot,
+    napari-spatialdata and squidpy at their latest release tag (unless set otherwise in the run's params), installs
+    the env from them, skips `tests_all` and `to_zarr_all`, and runs `notebook_docs_all` keeping the executed
+    notebooks. Its last task, `render_finalize`, normalizes them (no timings, stderr, memory addresses or absolute
+    paths), records the versions and the tutorials commit in each notebook's metadata (`spatialdata_tutorials`),
+    and writes the whole environment to `render/environment.lock`. The result is in
+    `<workspace>/_render/<run id>/`, laid out like the tutorials repository (`notebooks/examples/*.ipynb`,
+    `render/environment.lock`) plus `summary.json` (rendered / failed / excluded per notebook). Nothing is pushed.
+    Runs of this DAG never overlap (`max_active_runs=1`), so a render run waits for a running nightly and vice versa.
+
 **Notes:**
 - The `update_dev_dataset` DAG will run automatically daily, so there's no need to manually trigger it (it is not triggered by the above).
 - You can also run individual DAGs manually if needed (e.g., `tests_spatialdata`, `to_zarr_xenium_rep1_io`).

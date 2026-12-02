@@ -1,4 +1,4 @@
-from airflow.sdk.exceptions import AirflowFailException
+from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
 
 
@@ -14,7 +14,14 @@ class TriggerUnpausedDagRunOperator(TriggerDagRunOperator):
     other DAGs (SIT-414).
     """
 
+    def __init__(self, *, skip_in_render_runs: bool = False, **kwargs):
+        # in a render run (param `render` of the triggering DAG, see render.py), skip this step
+        self.skip_in_render_runs = skip_in_render_runs
+        super().__init__(**kwargs)
+
     def execute(self, context):
+        if self.skip_in_render_runs and context["params"].get("render"):
+            raise AirflowSkipException(f"render run: {self.trigger_dag_id!r} is not part of it")
         if context["ti"].get_dag(self.trigger_dag_id).is_paused:
             raise AirflowFailException(
                 f"DAG {self.trigger_dag_id!r} is paused: a run triggered on it would never start. "

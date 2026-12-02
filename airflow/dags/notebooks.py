@@ -6,12 +6,10 @@ from spatialdata_data_converter.config import Config, get_airflow_default_args, 
 
 default_args = get_airflow_default_args()
 
-# List of notebooks
-# docs_notebooks = ['aggregation', 'transformations']
-# 'create_cells_dataset.ipynb' ingests the raw Xenium Prime Cervical Cancer dataset
-# (~75 GB on disk), so it is excluded and run manually when needed
-EXCLUDED_NOTEBOOKS = ['technology_curio.ipynb', 'technology_stereoseq.ipynb', 'speed_up_illustration.ipynb', 'technology_cosmx.ipynb', '_latest_run_notebook.ipynb', 'create_cells_dataset.ipynb']
-docs_notebooks = [s[:-len('.ipynb')] for s in os.listdir(Config.DOCS_NOTEBOOKS_FOLDER) if s.endswith('.ipynb') and s not in EXCLUDED_NOTEBOOKS]
+docs_notebooks = [s[:-len('.ipynb')] for s in os.listdir(Config.DOCS_NOTEBOOKS_FOLDER) if s.endswith('.ipynb') and s not in Config.EXCLUDED_DOCS_NOTEBOOKS]
+
+# Run id of the render run this DAG run belongs to (see render.py), from the triggering conf; '' = not a render run
+RENDER_RUN = "'{{ (dag_run.conf or {}).get('render_run', '') }}'"
 
 for notebook in docs_notebooks:
     # --------- run a single documentation notebook ---------
@@ -28,7 +26,8 @@ for notebook in docs_notebooks:
 
     notebook_task = BashOperator(
         task_id=f'notebook_{notebook}',
-        bash_command=get_cli_command(f'run-docs-notebook --notebook {notebook}'),
+        # a render run (conf render_run, passed down by notebook_docs_all) keeps the executed notebook
+        bash_command=get_cli_command(f'run-docs-notebook --notebook {notebook} --render-run ' + RENDER_RUN),
         dag=dag,
         retries=0,
     )
@@ -82,6 +81,7 @@ for notebook in docs_notebooks:
     trigger = TriggerUnpausedDagRunOperator(
         task_id=f'trigger_notebook_{notebook}_from_notebook_docs_all',
         trigger_dag_id=f'notebook_{notebook}',
+        conf={'render_run': "{{ (dag_run.conf or {}).get('render_run', '') }}"},
         wait_for_completion=True,
         dag=notebook_docs_all,
     )

@@ -1,6 +1,7 @@
 import os
 import subprocess
 import spatialdata_data_converter.config as sdcc
+from spatialdata_data_converter.versions import latest_release_tag
 
 
 def _submodule_url(repo_name: str) -> str:
@@ -41,15 +42,15 @@ def update_repo(repo_name: str, branch: str):
                 subprocess.check_output(['git', 'switch', branch], stderr=subprocess.STDOUT)
                 subprocess.check_output(['git', 'pull'], stderr=subprocess.STDOUT)
         else:
-            # Find and checkout the latest tag starting with 'v' if branch is None
-            latest_tag = subprocess.check_output(
-                "git tag -l 'v*' --sort=-v:refname | head -n 1",
-                shell=True, text=True
-            ).strip()
+            # None: the latest release (also tags not on a fetched branch)
+            subprocess.check_output(['git', 'fetch', '--tags', 'origin'], stderr=subprocess.STDOUT)
+            tags = subprocess.check_output(['git', 'tag', '-l'], text=True).split()
+            latest_tag = latest_release_tag(tags)
             if latest_tag:
-                subprocess.check_output(['git', 'checkout', latest_tag], stderr=subprocess.STDOUT)
+                print(f'latest release of {repo_name}: {latest_tag}')
+                subprocess.check_output(['git', 'checkout', '--detach', latest_tag], stderr=subprocess.STDOUT)
             else:
-                print("No tag found starting with 'v'")
+                raise RuntimeError(f'{repo_name}: no release tag found')
     except subprocess.CalledProcessError as e:
         print("subprocess.check_outout failed with:\n", e.output.decode())
         raise e
