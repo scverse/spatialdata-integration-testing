@@ -13,8 +13,13 @@ def _submodule_url(repo_name: str) -> str:
 
 
 def _git_checkout(target: str):
-    """Point HEAD (detached) and the working tree at `target`."""
-    subprocess.check_output(['git', 'checkout', '--detach', target], stderr=subprocess.STDOUT)
+    """Check out `target` as a detached HEAD, submodules included, discarding local changes.
+
+    Uses `reset --hard --recurse-submodules` because, unlike `checkout` and `pull`, it also
+    handles a submodule that `target` replaced with ordinary files.
+    """
+    subprocess.check_output(['git', 'checkout', '--detach'], stderr=subprocess.STDOUT)
+    subprocess.check_output(['git', 'reset', '--hard', '--recurse-submodules', target], stderr=subprocess.STDOUT)
 
 
 def update_repo(repo_name: str, branch: str):
