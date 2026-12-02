@@ -136,14 +136,34 @@ def to_zarr(dataset: str):
     "--notebook",
     default=None,
 )
-def run_docs_notebook(notebook: str):
+@click.option(
+    "--render-run",
+    default="",
+    help="Keep the executed notebook for this render run (see render.py); empty = discard it (nightly).",
+)
+def run_docs_notebook(notebook: str, render_run: str):
     """Run a documentation notebook."""
+    keep_in = None
+    if render_run:
+        from spatialdata_data_converter.render import executed_dir
+
+        keep_in = executed_dir(render_run)
     run_notebook(
         notebook_folder=sdcc.Config.DOCS_NOTEBOOKS_FOLDER,
         notebook=notebook,
         env=sdcc.Config.ENV,
         update_repos=False,
+        keep_in=keep_in,
     )
+
+
+@cli.command()
+@click.option("--render-run", required=True, help="Run id of the render run (the orchestrator's run id).")
+def render_finalize(render_run: str):
+    """Normalize and stamp the notebooks a render run kept, and write its environment lock file (see render.py)."""
+    from spatialdata_data_converter.render import finalize
+
+    finalize(render_run)
 
 
 @cli.command()

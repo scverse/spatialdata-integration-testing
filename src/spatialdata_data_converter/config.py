@@ -132,6 +132,30 @@ class Config:
     S3_REGION = "eu-west-1"
     S3_PUBLIC_URL = "https://exampledata.scverse.org/spatialdata/spatialdata-sandbox"
     ENV = "ome_sdc"
+    # Docs notebooks the nightly runs skip; the render run keeps their committed outputs.
+    EXCLUDED_DOCS_NOTEBOOKS = [
+        "technology_curio.ipynb",  # not on the docs site (no public data)
+        "technology_stereoseq.ipynb",  # not on the docs site (no public data)
+        "technology_cosmx.ipynb",  # not on the docs site (reader/datasets pending)
+        "speed_up_illustration.ipynb",
+        "_latest_run_notebook.ipynb",  # scratch output of the nightly runs
+        # ingests the raw Xenium Prime Cervical Cancer dataset (~75 GB on disk); run manually when needed
+        "create_cells_dataset.ipynb",
+    ]
+    # Render runs (0_orchestrator_test_workflow with render=True, see render.py) keep the executed docs
+    # notebooks here, one folder per run
+    RENDER_FOLDER = REPOSITORIES_FOLDER / "_render"
+    # libraries checked out at their latest release tag ('None') in a render run, unless the run's params say otherwise
+    RENDER_RELEASED_REPOSITORIES = ["spatialdata", "spatialdata-io", "spatialdata-plot", "napari-spatialdata", "squidpy"]
+    # versions recorded in each rendered notebook's metadata (the full list is in the lock file)
+    RENDER_KEY_PACKAGES = [
+        "spatialdata",
+        "spatialdata-io",
+        "spatialdata-plot",
+        "napari-spatialdata",
+        "squidpy",
+        "anndata",
+    ]
     EMAILS = []
 
 
