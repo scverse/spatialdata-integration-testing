@@ -12,6 +12,11 @@ def _submodule_url(repo_name: str) -> str:
     ).strip()
 
 
+def _git_checkout(target: str):
+    """Point HEAD (detached) and the working tree at `target`."""
+    subprocess.check_output(['git', 'checkout', '--detach', target], stderr=subprocess.STDOUT)
+
+
 def update_repo(repo_name: str, branch: str):
     f = os.path.join(sdcc.Config.REPOSITORIES_FOLDER, repo_name)
     if not os.path.exists(f):
@@ -33,13 +38,14 @@ def update_repo(repo_name: str, branch: str):
                 pr_number = branch.split(" ")[-1]
                 # plain git rather than `gh pr checkout`, so no GitHub login is needed
                 subprocess.check_output(['git', 'fetch', 'origin', f'pull/{pr_number}/head'], stderr=subprocess.STDOUT)
-                subprocess.check_output(['git', 'checkout', '--detach', 'FETCH_HEAD'], stderr=subprocess.STDOUT)
+                _git_checkout('FETCH_HEAD')
             elif "tag " in branch:
                 tag_name = branch.split(" ")[-1]
-                subprocess.check_output(['git', 'checkout', tag_name], stderr=subprocess.STDOUT)
+                _git_checkout(tag_name)
             else:
-                subprocess.check_output(['git', 'switch', branch], stderr=subprocess.STDOUT)
-                subprocess.check_output(['git', 'pull'], stderr=subprocess.STDOUT)
+                _git_checkout(f'origin/{branch}')
+                # back onto the branch, reset to origin/<branch>; HEAD already is there, so no files change
+                subprocess.check_output(['git', 'switch', '-C', branch, '--track', f'origin/{branch}'], stderr=subprocess.STDOUT)
         else:
             # Find and checkout the latest tag starting with 'v' if branch is None
             latest_tag = subprocess.check_output(
@@ -47,7 +53,7 @@ def update_repo(repo_name: str, branch: str):
                 shell=True, text=True
             ).strip()
             if latest_tag:
-                subprocess.check_output(['git', 'checkout', latest_tag], stderr=subprocess.STDOUT)
+                _git_checkout(latest_tag)
             else:
                 print("No tag found starting with 'v'")
     except subprocess.CalledProcessError as e:
