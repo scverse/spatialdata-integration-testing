@@ -54,8 +54,8 @@ def folder(tmp_path):
     for relative, data in files.items():
         (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / relative).write_bytes(data)
-    index = {"files": {p: {"sha256": hashlib.sha256(d).hexdigest(), "size": len(d)} for p, d in files.items()}}
-    (tmp_path / "index.json").write_text(json.dumps(index, indent=2) + "\n")
+    manifest = {"files": {p: {"sha256": hashlib.sha256(d).hexdigest(), "size": len(d)} for p, d in files.items()}}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return tmp_path
 
 
@@ -67,11 +67,11 @@ def _published(folder):
     return {(BUCKET, _key(p.relative_to(folder).as_posix())): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
 
-def test_uploads_everything_index_last(folder):
+def test_uploads_everything_manifest_last(folder):
     s3 = FakeS3()
     result = publish_reference_stores(s3, BUCKET, PREFIX, folder)
     assert s3.objects == _published(folder)
-    assert s3.puts[-1] == _key("index.json")
+    assert s3.puts[-1] == _key("manifest.json")
     assert len(result.upload) == 6 and result.skip == []
 
 
@@ -86,10 +86,10 @@ def test_uploads_only_new_files(folder):
     published = _published(folder)
     del published[(BUCKET, _key(ZIP))]
     del published[(BUCKET, _key(REQUIREMENTS))]
-    published[(BUCKET, _key("index.json"))] = b"{}"  # the previous index
+    published[(BUCKET, _key("manifest.json"))] = b"{}"  # the previous manifest
     s3 = FakeS3(published)
     publish_reference_stores(s3, BUCKET, PREFIX, folder)
-    assert s3.puts == [_key(REQUIREMENTS), _key(ZIP), _key("index.json")]
+    assert s3.puts == [_key(REQUIREMENTS), _key(ZIP), _key("manifest.json")]
 
 
 def test_replaces_readme_and_descriptions(folder):
@@ -111,15 +111,15 @@ def test_refuses_to_replace_write_once_files(folder, relative):
     assert s3.puts == []
 
 
-def test_refuses_a_folder_that_does_not_match_its_index(folder):
-    (folder / ZIP).write_bytes(b"changed after the index was written")
+def test_refuses_a_folder_that_does_not_match_its_manifest(folder):
+    (folder / ZIP).write_bytes(b"changed after the manifest was written")
     s3 = FakeS3()
-    with pytest.raises(PublishRefused, match="doesn't match its index.json"):
+    with pytest.raises(PublishRefused, match="doesn't match its manifest.json"):
         publish_reference_stores(s3, BUCKET, PREFIX, folder)
     assert s3.puts == []
 
 
-def test_refuses_a_folder_without_index(tmp_path):
+def test_refuses_a_folder_without_manifest(tmp_path):
     with pytest.raises(PublishRefused, match="does not exist"):
         publish_reference_stores(FakeS3(), BUCKET, PREFIX, tmp_path)
 
@@ -132,7 +132,7 @@ def test_dry_run_uploads_nothing(folder):
 
 def test_write_once():
     assert is_write_once(ZIP) and is_write_once(REQUIREMENTS)
-    assert not any(map(is_write_once, ["README.md", "LICENSE", "index.json", "object_description_data_model_1_0.md"]))
+    assert not any(map(is_write_once, ["README.md", "LICENSE", "manifest.json", "object_description_data_model_1_0.md"]))
 
 
 @pytest.mark.parametrize(

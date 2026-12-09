@@ -304,7 +304,7 @@ def upload(dataset: str, zarr_name: str = "data.zarr"):
 def upload_reference_stores(any_ref: bool, dry_run: bool):
     """Publish spatialdata's reference stores (tests/data/reference_stores) to S3.
 
-    Uploads the files its index.json lists that aren't published yet. Fails, before uploading
+    Uploads the files its manifest.json lists that aren't published yet. Fails, before uploading
     anything, if a published zip or requirements.txt differs from the committed one. Runs no
     spatialdata code and no git: it only reads the checkout (run `update-repos` first).
     """
@@ -336,7 +336,7 @@ def upload_reference_stores(any_ref: bool, dry_run: bool):
         raise click.ClickException(str(e)) from e
     verb = "would upload" if dry_run else "uploaded"
     print(f"{verb} {len(result.upload)} files, {len(result.skip)} unchanged")
-    print(f"public URL: {sdcc.Config.S3_REFERENCE_STORES_PUBLIC_URL}/index.json")
+    print(f"public URL: {sdcc.Config.S3_REFERENCE_STORES_PUBLIC_URL}/manifest.json")
 
 
 @cli.command()

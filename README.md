@@ -194,7 +194,7 @@ The dataset list in the docs could be generated dynamically (e.g. fetched from S
 
 spatialdata commits small reference stores of each storage format version in
 [`tests/data/reference_stores/`](https://github.com/scverse/spatialdata/tree/main/tests/data/reference_stores),
-with a manifest, `index.json`, listing every file and its sha256. They are published unchanged at
+with a manifest, `manifest.json`, listing every file and its sha256. They are published unchanged at
 <https://exampledata.scverse.org/spatialdata/reference_stores/> (`s3://scverse-exampledata/spatialdata/reference_stores/`).
 
 After a pull request that adds stores is merged into spatialdata's `main`, and once the workspace's `spatialdata`
@@ -205,9 +205,9 @@ pixi run python -m spatialdata_data_converter upload-reference-stores --dry-run 
 pixi run python -m spatialdata_data_converter upload-reference-stores
 ```
 
-The command uploads, byte for byte, the files `index.json` lists that are not published yet, and `index.json`
+The command uploads, byte for byte, the files `manifest.json` lists that are not published yet, and `manifest.json`
 last. It refuses to run if the checkout is not on `main` (`--any-ref` overrides this), if a local file doesn't
-match `index.json`, or if a published zip or `requirements.txt` differs from the committed one: published stores
+match `manifest.json`, or if a published zip or `requirements.txt` differs from the committed one: published stores
 are never replaced. Other files (`README.md`, `LICENSE`, descriptions) are replaced when they changed. Like
 `upload`, it runs only Python from this repository's environment and no spatialdata code, with the same S3
 credentials.

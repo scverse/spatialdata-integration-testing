@@ -1,7 +1,7 @@
 """Publish spatialdata's reference stores to S3, as a mirror of the committed folder.
 
 spatialdata commits its reference stores in `tests/data/reference_stores/`, with a manifest,
-`index.json`, listing every file to publish with its sha256. This module uploads exactly those
+`manifest.json`, listing every file to publish with its sha256. This module uploads exactly those
 files, byte for byte, to `s3://<bucket>/<prefix>/<same relative path>`:
 
 - a file already published with the same sha256 is skipped;
@@ -9,7 +9,7 @@ files, byte for byte, to `s3://<bucket>/<prefix>/<same relative path>`:
   upload stops before uploading anything (a published store must never change; see spatialdata's
   `tests/data/reference_stores/README.md`);
 - the other files (`README.md`, `LICENSE`, descriptions) are replaced when they differ;
-- `index.json` goes last, so it never lists a file that isn't published yet.
+- `manifest.json` goes last, so it never lists a file that isn't published yet.
 
 It only reads files and runs no spatialdata code, so it can run as the user holding the S3 key.
 Kept free of `config` (which sources envvars.sh on import) and of boto3, so it can be unit-tested
@@ -25,7 +25,7 @@ from pathlib import Path
 
 from spatialdata_data_converter.s3_publish import _is_missing
 
-INDEX = "index.json"
+MANIFEST = "manifest.json"
 CONTENT_TYPES = {
     ".zip": "application/zip",
     ".json": "application/json",
@@ -54,29 +54,29 @@ def sha256_hex(data: bytes) -> str:
 
 
 def read_local(folder: Path) -> tuple[bytes, dict[str, bytes]]:
-    """Read `index.json` and every file it lists; check each file against its sha256.
+    """Read `manifest.json` and every file it lists; check each file against its sha256.
 
-    Returns the bytes of `index.json` and of each listed file, by relative path.
+    Returns the bytes of `manifest.json` and of each listed file, by relative path.
     """
-    index_path = folder / INDEX
-    if not index_path.is_file():
-        raise PublishRefused(f"{index_path} does not exist: is this spatialdata's tests/data/reference_stores?")
-    index_bytes = index_path.read_bytes()
-    files: dict[str, dict] = json.loads(index_bytes)["files"]
+    manifest_path = folder / MANIFEST
+    if not manifest_path.is_file():
+        raise PublishRefused(f"{manifest_path} does not exist: is this spatialdata's tests/data/reference_stores?")
+    manifest_bytes = manifest_path.read_bytes()
+    files: dict[str, dict] = json.loads(manifest_bytes)["files"]
     contents: dict[str, bytes] = {}
     mismatches = []
     for relative, entry in files.items():
         path = folder / relative
         if relative.startswith("/") or ".." in Path(relative).parts or not path.is_file():
-            mismatches.append(f"{relative}: listed in {INDEX} but missing")
+            mismatches.append(f"{relative}: listed in {MANIFEST} but missing")
             continue
         data = path.read_bytes()
         if sha256_hex(data) != entry["sha256"]:
-            mismatches.append(f"{relative}: sha256 {sha256_hex(data)}, {INDEX} says {entry['sha256']}")
+            mismatches.append(f"{relative}: sha256 {sha256_hex(data)}, {MANIFEST} says {entry['sha256']}")
         contents[relative] = data
     if mismatches:
-        raise PublishRefused(f"the local folder doesn't match its {INDEX}:\n  " + "\n  ".join(mismatches))
-    return index_bytes, contents
+        raise PublishRefused(f"the local folder doesn't match its {MANIFEST}:\n  " + "\n  ".join(mismatches))
+    return manifest_bytes, contents
 
 
 def remote_sha256(s3, bucket: str, key: str) -> str | None:
@@ -99,10 +99,10 @@ class Plan:
     conflicts: list[str] = field(default_factory=list)
 
 
-def plan(s3, bucket: str, prefix: str, index_bytes: bytes, contents: dict[str, bytes]) -> Plan:
-    """Compare the local files (and `index.json`, last) with what is published."""
+def plan(s3, bucket: str, prefix: str, manifest_bytes: bytes, contents: dict[str, bytes]) -> Plan:
+    """Compare the local files (and `manifest.json`, last) with what is published."""
     result = Plan()
-    for relative, data in [*sorted(contents.items()), (INDEX, index_bytes)]:
+    for relative, data in [*sorted(contents.items()), (MANIFEST, manifest_bytes)]:
         remote = remote_sha256(s3, bucket, f"{prefix}/{relative}")
         local = sha256_hex(data)
         if remote == local:
@@ -115,14 +115,14 @@ def plan(s3, bucket: str, prefix: str, index_bytes: bytes, contents: dict[str, b
 
 
 def publish_reference_stores(s3, bucket: str, prefix: str, folder: Path, dry_run: bool = False) -> Plan:
-    """Publish the files `folder/index.json` lists to `s3://bucket/prefix/`. Returns the plan.
+    """Publish the files `folder/manifest.json` lists to `s3://bucket/prefix/`. Returns the plan.
 
-    Raises `PublishRefused` before uploading anything if the folder doesn't match its index, or if
+    Raises `PublishRefused` before uploading anything if the folder doesn't match its manifest, or if
     a write-once file is published with other bytes.
     """
     prefix = prefix.strip("/")
-    index_bytes, contents = read_local(folder)
-    result = plan(s3, bucket, prefix, index_bytes, contents)
+    manifest_bytes, contents = read_local(folder)
+    result = plan(s3, bucket, prefix, manifest_bytes, contents)
     if result.conflicts:
         raise PublishRefused(
             "published write-once files differ from the committed ones; nothing was uploaded:\n  "
@@ -130,7 +130,7 @@ def publish_reference_stores(s3, bucket: str, prefix: str, folder: Path, dry_run
         )
     for relative in result.skip:
         print(f"unchanged {relative}")
-    for relative in result.upload:  # index.json is last in the plan
+    for relative in result.upload:  # manifest.json is last in the plan
         key = f"{prefix}/{relative}"
         if dry_run:
             print(f"would upload {relative} -> s3://{bucket}/{key}")
@@ -139,7 +139,7 @@ def publish_reference_stores(s3, bucket: str, prefix: str, folder: Path, dry_run
         s3.put_object(
             Bucket=bucket,
             Key=key,
-            Body=index_bytes if relative == INDEX else contents[relative],
+            Body=manifest_bytes if relative == MANIFEST else contents[relative],
             ContentType=content_type(relative),
             ChecksumAlgorithm="SHA256",  # S3 verifies the upload against it
         )
