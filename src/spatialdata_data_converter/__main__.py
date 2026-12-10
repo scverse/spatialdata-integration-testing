@@ -295,6 +295,58 @@ def upload(dataset: str, zarr_name: str = "data.zarr"):
 
 
 @cli.command()
+@click.option(
+    "--any-ref",
+    is_flag=True,
+    help="Publish from whatever is checked out in the spatialdata repository, not only from the main branch.",
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Only print what would be uploaded, comparing with the public URL: needs no credentials.",
+)
+def upload_reference_stores(any_ref: bool, dry_run: bool):
+    """Publish spatialdata's reference stores (tests/data/reference_stores) to S3.
+
+    Uploads the files its manifest.json lists that aren't published yet. Fails, before uploading
+    anything, if a published zip or requirements.txt differs from the committed one. Runs no
+    spatialdata code and no git: it only reads the checkout (run `update-repos` first).
+    """
+    from spatialdata_data_converter.reference_stores import (
+        PublishRefused,
+        checked_out_branch,
+        publish_reference_stores,
+    )
+    from spatialdata_data_converter.s3_publish import make_client
+
+    repository = sdcc.Config.REPOSITORIES_FOLDER / "spatialdata"
+    branch = checked_out_branch(repository)
+    print(f"spatialdata checkout: {repository} ({branch or 'detached HEAD'})")
+    if branch != "main" and not any_ref:
+        raise click.ClickException(
+            "the spatialdata checkout is not on the main branch, and published stores can't be replaced: "
+            "run `update-repos --spatialdata main` first, or pass --any-ref."
+        )
+    if dry_run:
+        print(f"dry run: comparing with {sdcc.Config.S3_REFERENCE_STORES_PUBLIC_URL}, no credentials used")
+    s3 = None if dry_run else make_client(sdcc.Config.S3_REGION)
+    try:
+        result = publish_reference_stores(
+            s3,
+            bucket=sdcc.Config.S3_BUCKET,
+            prefix=sdcc.Config.S3_REFERENCE_STORES_PREFIX,
+            folder=repository / "tests" / "data" / "reference_stores",
+            dry_run=dry_run,
+            public_url=sdcc.Config.S3_REFERENCE_STORES_PUBLIC_URL,
+        )
+    except PublishRefused as e:
+        raise click.ClickException(str(e)) from e
+    verb = "would upload" if dry_run else "uploaded"
+    print(f"{verb} {len(result.upload)} files, {len(result.skip)} unchanged")
+    print(f"public URL: {sdcc.Config.S3_REFERENCE_STORES_PUBLIC_URL}/manifest.json")
+
+
+@cli.command()
 def clean_airflow():
     """Delete all Airflow DAG runs with state 'running' or 'queued' and their task instances."""
     # TODO: doing a quick test this function doesn't seem to be working. Check and fix.

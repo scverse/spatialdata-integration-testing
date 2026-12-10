@@ -131,6 +131,11 @@ class Config:
     S3_PREFIX = "spatialdata/spatialdata-sandbox"
     S3_REGION = "eu-west-1"
     S3_PUBLIC_URL = "https://exampledata.scverse.org/spatialdata/spatialdata-sandbox"
+    # `upload-reference-stores` mirrors spatialdata's tests/data/reference_stores/ (the files its
+    # manifest.json lists) to s3://<S3_BUCKET>/<S3_REFERENCE_STORES_PREFIX>/, same layout, served at
+    # S3_REFERENCE_STORES_PUBLIC_URL. Same bucket and credentials as `upload`.
+    S3_REFERENCE_STORES_PREFIX = "spatialdata/reference_stores"
+    S3_REFERENCE_STORES_PUBLIC_URL = "https://exampledata.scverse.org/spatialdata/reference_stores"
     ENV = "ome_sdc"
     EMAILS = []
 
