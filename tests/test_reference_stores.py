@@ -1,9 +1,11 @@
 import hashlib
 import io
 import json
+from urllib.error import HTTPError
 
 import pytest
 
+from spatialdata_data_converter import reference_stores
 from spatialdata_data_converter.reference_stores import (
     PublishRefused,
     checked_out_branch,
@@ -128,6 +130,82 @@ def test_dry_run_uploads_nothing(folder):
     s3 = FakeS3()
     result = publish_reference_stores(s3, BUCKET, PREFIX, folder, dry_run=True)
     assert s3.puts == [] and len(result.upload) == 6
+
+
+class _Denied(Exception):
+    """Stands in for botocore's ClientError when the credentials can't read the key."""
+
+    response = {"Error": {"Code": "AccessDenied"}}
+
+
+def test_access_denied_is_not_missing(folder):
+    """A key that can't be read must not look unpublished: the write-once check would be skipped."""
+
+    class DeniedS3(FakeS3):
+        def get_object(self, Bucket, Key):
+            raise _Denied()
+
+    s3 = DeniedS3()
+    with pytest.raises(_Denied):
+        publish_reference_stores(s3, BUCKET, PREFIX, folder)
+    assert s3.puts == []
+
+
+PUBLIC_URL = "https://example.org/spatialdata/reference_stores"
+NO_SUCH_KEY = (
+    b"<?xml version='1.0'?><Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>"
+)
+
+
+@pytest.fixture
+def public(monkeypatch):
+    """Serve `published` (relative path -> bytes) at PUBLIC_URL; record the requested URLs."""
+    published, requested = {}, []
+
+    def fake_urlopen(url, timeout=None):
+        requested.append(url)
+        relative = url.removeprefix(PUBLIC_URL + "/")
+        if relative not in published:
+            raise HTTPError(url, 404, "Not Found", {}, io.BytesIO(NO_SUCH_KEY))
+        return io.BytesIO(published[relative])
+
+    monkeypatch.setattr(reference_stores, "urlopen", fake_urlopen)
+    return published, requested
+
+
+def test_dry_run_with_public_url_needs_no_client(folder, public):
+    published, requested = public
+    published["README.md"] = (folder / "README.md").read_bytes()
+    result = publish_reference_stores(None, BUCKET, PREFIX, folder, dry_run=True, public_url=PUBLIC_URL + "/")
+    assert result.skip == ["README.md"] and len(result.upload) == 5
+    assert requested[-1] == f"{PUBLIC_URL}/manifest.json"
+
+
+def test_dry_run_with_public_url_reports_conflicts(folder, public):
+    published, _ = public
+    published[ZIP] = b"other bytes"
+    with pytest.raises(PublishRefused, match="nothing was uploaded"):
+        publish_reference_stores(None, BUCKET, PREFIX, folder, dry_run=True, public_url=PUBLIC_URL)
+
+
+def test_dry_run_with_public_url_raises_on_other_errors(folder, monkeypatch):
+    def forbidden(url, timeout=None):
+        raise HTTPError(
+            url,
+            403,
+            "Forbidden",
+            {},
+            io.BytesIO(b"<Error><Code>AccessDenied</Code></Error>"),
+        )
+
+    monkeypatch.setattr(reference_stores, "urlopen", forbidden)
+    with pytest.raises(RuntimeError, match="HTTP 403"):
+        publish_reference_stores(None, BUCKET, PREFIX, folder, dry_run=True, public_url=PUBLIC_URL)
+
+
+def test_upload_needs_a_client(folder):
+    with pytest.raises(ValueError, match="S3 client is needed"):
+        publish_reference_stores(None, BUCKET, PREFIX, folder, public_url=PUBLIC_URL)
 
 
 def test_write_once():

@@ -300,7 +300,11 @@ def upload(dataset: str, zarr_name: str = "data.zarr"):
     is_flag=True,
     help="Publish from whatever is checked out in the spatialdata repository, not only from the main branch.",
 )
-@click.option("--dry-run", is_flag=True, help="Only print what would be uploaded.")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Only print what would be uploaded, comparing with the public URL: needs no credentials.",
+)
 def upload_reference_stores(any_ref: bool, dry_run: bool):
     """Publish spatialdata's reference stores (tests/data/reference_stores) to S3.
 
@@ -323,7 +327,9 @@ def upload_reference_stores(any_ref: bool, dry_run: bool):
             "the spatialdata checkout is not on the main branch, and published stores can't be replaced: "
             "run `update-repos --spatialdata main` first, or pass --any-ref."
         )
-    s3 = make_client(sdcc.Config.S3_REGION)
+    if dry_run:
+        print(f"dry run: comparing with {sdcc.Config.S3_REFERENCE_STORES_PUBLIC_URL}, no credentials used")
+    s3 = None if dry_run else make_client(sdcc.Config.S3_REGION)
     try:
         result = publish_reference_stores(
             s3,
@@ -331,6 +337,7 @@ def upload_reference_stores(any_ref: bool, dry_run: bool):
             prefix=sdcc.Config.S3_REFERENCE_STORES_PREFIX,
             folder=repository / "tests" / "data" / "reference_stores",
             dry_run=dry_run,
+            public_url=sdcc.Config.S3_REFERENCE_STORES_PUBLIC_URL,
         )
     except PublishRefused as e:
         raise click.ClickException(str(e)) from e

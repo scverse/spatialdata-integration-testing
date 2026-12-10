@@ -12,6 +12,7 @@ files, byte for byte, to `s3://<bucket>/<prefix>/<same relative path>`:
 - `manifest.json` goes last, so it never lists a file that isn't published yet.
 
 It only reads files and runs no spatialdata code, so it can run as the user holding the S3 key.
+A dry run needs no key: it compares with the public URL instead of the bucket.
 Kept free of `config` (which sources envvars.sh on import) and of boto3, so it can be unit-tested
 with a fake client.
 """
@@ -20,10 +21,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-
-from spatialdata_data_converter.s3_publish import _is_missing
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
 MANIFEST = "manifest.json"
 CONTENT_TYPES = {
@@ -79,15 +81,51 @@ def read_local(folder: Path) -> tuple[bytes, dict[str, bytes]]:
     return manifest_bytes, contents
 
 
-def remote_sha256(s3, bucket: str, key: str) -> str | None:
-    """sha256 of the object at `key`, or None if there is none. Downloads it: the files are small."""
-    try:
-        body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
-    except Exception as e:  # botocore.exceptions.ClientError; not imported to keep this boto3-free
-        if _is_missing(e):
-            return None
-        raise
-    return sha256_hex(body)
+RemoteSha256 = Callable[[str], "str | None"]
+"""sha256 of the published file at a relative path, or None if it isn't published."""
+
+# Only these mean "no such object". Unlike `s3_publish._is_missing`, AccessDenied/403 is not one of
+# them: with credentials that can't read, every file would look unpublished, and the write-once
+# check would never see a conflict.
+_MISSING_CODES = ("NoSuchKey", "404", "NotFound")
+
+
+def s3_sha256(s3, bucket: str, prefix: str) -> RemoteSha256:
+    """Look files up in the bucket, with the client's credentials. Downloads them: they are small."""
+
+    def lookup(relative: str) -> str | None:
+        try:
+            body = s3.get_object(Bucket=bucket, Key=f"{prefix}/{relative}")["Body"].read()
+        except Exception as e:  # botocore.exceptions.ClientError; not imported to keep this boto3-free
+            code = (getattr(e, "response", None) or {}).get("Error", {}).get("Code")
+            if code in _MISSING_CODES:
+                return None
+            raise
+        return sha256_hex(body)
+
+    return lookup
+
+
+def public_url_sha256(base_url: str, timeout: float = 60) -> RemoteSha256:
+    """Look files up at the public URL, without credentials.
+
+    A missing key comes back as S3's `NoSuchKey` (HTTP 404); any other error is raised. The CDN may
+    serve a replaced file (README, descriptions, manifest) stale for a while; write-once files never
+    change, so the conflict check is unaffected.
+    """
+    base_url = base_url.rstrip("/")
+
+    def lookup(relative: str) -> str | None:
+        try:
+            with urlopen(f"{base_url}/{relative}", timeout=timeout) as response:
+                return sha256_hex(response.read())
+        except HTTPError as e:
+            body = e.read()
+            if e.code == 404 or b"<Code>NoSuchKey</Code>" in body:
+                return None
+            raise RuntimeError(f"{base_url}/{relative}: HTTP {e.code}: {body[:300]!r}") from e
+
+    return lookup
 
 
 @dataclass
@@ -99,11 +137,11 @@ class Plan:
     conflicts: list[str] = field(default_factory=list)
 
 
-def plan(s3, bucket: str, prefix: str, manifest_bytes: bytes, contents: dict[str, bytes]) -> Plan:
+def plan(remote_sha256: RemoteSha256, manifest_bytes: bytes, contents: dict[str, bytes]) -> Plan:
     """Compare the local files (and `manifest.json`, last) with what is published."""
     result = Plan()
     for relative, data in [*sorted(contents.items()), (MANIFEST, manifest_bytes)]:
-        remote = remote_sha256(s3, bucket, f"{prefix}/{relative}")
+        remote = remote_sha256(relative)
         local = sha256_hex(data)
         if remote == local:
             result.skip.append(relative)
@@ -114,15 +152,30 @@ def plan(s3, bucket: str, prefix: str, manifest_bytes: bytes, contents: dict[str
     return result
 
 
-def publish_reference_stores(s3, bucket: str, prefix: str, folder: Path, dry_run: bool = False) -> Plan:
+def publish_reference_stores(
+    s3,
+    bucket: str,
+    prefix: str,
+    folder: Path,
+    dry_run: bool = False,
+    public_url: str | None = None,
+) -> Plan:
     """Publish the files `folder/manifest.json` lists to `s3://bucket/prefix/`. Returns the plan.
 
     Raises `PublishRefused` before uploading anything if the folder doesn't match its manifest, or if
     a write-once file is published with other bytes.
+
+    A dry run with `public_url` compares with the public URL and needs no client (`s3` may be None).
     """
     prefix = prefix.strip("/")
     manifest_bytes, contents = read_local(folder)
-    result = plan(s3, bucket, prefix, manifest_bytes, contents)
+    if dry_run and public_url is not None:
+        remote = public_url_sha256(public_url)
+    elif s3 is None:
+        raise ValueError("an S3 client is needed, except for a dry run with public_url")
+    else:
+        remote = s3_sha256(s3, bucket, prefix)
+    result = plan(remote, manifest_bytes, contents)
     if result.conflicts:
         raise PublishRefused(
             "published write-once files differ from the committed ones; nothing was uploaded:\n  "
