@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 MANIFEST = "manifest.json"
 CONTENT_TYPES = {
@@ -89,6 +89,9 @@ RemoteSha256 = Callable[[str], "str | None"]
 # check would never see a conflict.
 _MISSING_CODES = ("NoSuchKey", "404", "NotFound")
 
+# The CDN in front of the bucket answers urllib's default User-Agent (`Python-urllib/3.x`) with 403.
+USER_AGENT = "spatialdata-data-converter (upload-reference-stores --dry-run)"
+
 
 def s3_sha256(s3, bucket: str, prefix: str) -> RemoteSha256:
     """Look files up in the bucket, with the client's credentials. Downloads them: they are small."""
@@ -117,7 +120,8 @@ def public_url_sha256(base_url: str, timeout: float = 60) -> RemoteSha256:
 
     def lookup(relative: str) -> str | None:
         try:
-            with urlopen(f"{base_url}/{relative}", timeout=timeout) as response:
+            request = Request(f"{base_url}/{relative}", headers={"User-Agent": USER_AGENT})
+            with urlopen(request, timeout=timeout) as response:
                 return sha256_hex(response.read())
         except HTTPError as e:
             body = e.read()

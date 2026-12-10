@@ -162,7 +162,9 @@ def public(monkeypatch):
     """Serve `published` (relative path -> bytes) at PUBLIC_URL; record the requested URLs."""
     published, requested = {}, []
 
-    def fake_urlopen(url, timeout=None):
+    def fake_urlopen(request, timeout=None):
+        assert request.get_header("User-agent") == reference_stores.USER_AGENT  # not urllib's default
+        url = request.full_url
         requested.append(url)
         relative = url.removeprefix(PUBLIC_URL + "/")
         if relative not in published:
@@ -189,9 +191,9 @@ def test_dry_run_with_public_url_reports_conflicts(folder, public):
 
 
 def test_dry_run_with_public_url_raises_on_other_errors(folder, monkeypatch):
-    def forbidden(url, timeout=None):
+    def forbidden(request, timeout=None):
         raise HTTPError(
-            url,
+            request.full_url,
             403,
             "Forbidden",
             {},
